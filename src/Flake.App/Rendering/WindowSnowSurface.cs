@@ -420,7 +420,7 @@ internal sealed class WindowSnowPatch
 
     public IntPtr Handle { get; }
     public Rect Bounds { get; private set; }
-    public event Action<double, double, double>? SnowDropped;
+    public event Action<SnowRelease>? SnowDropped;
 
     public WindowSnowPatch(IntPtr handle, Rect bounds)
     {
