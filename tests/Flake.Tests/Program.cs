@@ -10,9 +10,8 @@ internal static class Program
     {
         var tests = new (string Name, Action Run)[]
         {
-            ("window profile follows resize", WindowProfileFollowsResize),
+            ("window profile preserves screen coordinates when resized", WindowProfilePreservesScreenCoordinates),
             ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
-            ("resizing window preserves snow screen coordinates", ResizingWindowPreservesScreenCoordinates),
             ("shrinking window height releases snow beyond bottom edge", ShrinkingWindowHeightReleasesSnow),
             ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
             ("snow falls when its window moves", WindowMoveReleasesAccumulatedSnow),
@@ -44,13 +43,15 @@ internal static class Program
         return failures == 0 ? 0 : 1;
     }
 
-    private static void WindowProfileFollowsResize()
+    private static void WindowProfilePreservesScreenCoordinates()
     {
         var patch = new WindowSnowPatch(new IntPtr(1), new Rect(100, 100, 400, 300));
         patch.DepositTop(300, 8);
         var before = patch.GetTopHeight(300);
         patch.UpdateBounds(new Rect(100, 100, 600, 300));
-        AssertNear(before, patch.GetTopHeight(400), 0.8, "resized top profile");
+        AssertNear(before, patch.GetTopHeight(300), 0.8, "screen-space top profile");
+        Assert(patch.GetTopHeight(520) < 0.01,
+            "newly exposed window area must not inherit stretched snow");
     }
 
     private static void ShrinkingWindowReleasesSnowBeyondNewEdge()
@@ -67,20 +68,6 @@ internal static class Program
             "snow beyond the new right edge must be released as falling snow");
         Assert(patch.GetTopHeight(150) > 4,
             "snow still above the overlapping part of the window must remain in place");
-    }
-
-    private static void ResizingWindowPreservesScreenCoordinates()
-    {
-        var patch = new WindowSnowPatch(new IntPtr(11), new Rect(100, 100, 400, 300));
-        patch.DepositTop(300, 8);
-        var before = patch.GetTopHeight(300);
-
-        patch.UpdateBounds(new Rect(100, 100, 600, 300));
-
-        AssertNear(before, patch.GetTopHeight(300), 0.8,
-            "snow must stay at the same screen coordinate when the window grows");
-        Assert(patch.GetTopHeight(520) < 0.01,
-            "newly exposed window area must not inherit stretched snow");
     }
 
     private static void ShrinkingWindowHeightReleasesSnow()

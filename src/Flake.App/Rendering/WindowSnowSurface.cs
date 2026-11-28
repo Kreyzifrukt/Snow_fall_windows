@@ -378,7 +378,6 @@ internal sealed class WindowSnowPatch
         var leftChanged = Math.Abs(bounds.Left - previous.Left) > 0.5;
         var topChanged = Math.Abs(bounds.Top - previous.Top) > 0.5;
         var rightChanged = Math.Abs(bounds.Right - previous.Right) > 0.5;
-        var bottomChanged = Math.Abs(bounds.Bottom - previous.Bottom) > 0.5;
         var widthChanged = Math.Abs(bounds.Width - previous.Width) > 0.5;
         var heightChanged = Math.Abs(bounds.Height - previous.Height) > 0.5;
         var positionChanged = leftChanged || topChanged;

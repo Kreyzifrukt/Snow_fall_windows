@@ -1179,7 +1179,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
             X = x,
             Y = y,
             VelocityX = (_random.NextDouble() - 0.5) * 65,
-            VelocityY = -15 - _random.NextDouble() * 35,
+            VelocityY = _random.NextDouble() * 12,
             Radius = Math.Clamp(0.7 + Math.Sqrt(amount) * 0.35, 0.8, 2.4),
             FallSpeed = 35 + _random.NextDouble() * 45,
             Drift = 5 + _random.NextDouble() * 15,
