@@ -411,7 +411,7 @@ internal sealed class WindowSnowSurface
 
 internal sealed class WindowSnowPatch
 {
-    private const double SampleSpacing = 8;
+    private const double SampleSpacing = 4;
     private static readonly SolidColorBrush SnowBrush = CreateBrush();
     private static readonly WpfPen EdgePen = CreatePen();
     private double[] _top = [];
@@ -441,8 +441,8 @@ internal sealed class WindowSnowPatch
 
         if (positionChanged && !widthChanged && !heightChanged)
         {
-            // A translated window is a different physical surface. Its snow must fall.
-            ReleaseAllSnow();
+            // The snow belongs to the window surface, not to the screen coordinates.
+            // A pure move translates the whole profile with the window.
             Bounds = bounds;
             return;
         }
@@ -473,7 +473,12 @@ internal sealed class WindowSnowPatch
             topCount,
             bounds.Left,
             bounds.Width,
-            (x, amount, width) => SnowDropped?.Invoke(new SnowRelease(x, previous.Top - amount * 0.45, width, Math.Clamp(amount * 0.72, 2.2, 12), 0)));
+            (x, amount, width) => SnowDropped?.Invoke(new SnowRelease(
+                x,
+                previous.Top - amount * 0.45,
+                Math.Clamp(width, 2.5, 8),
+                Math.Clamp(amount * 0.45, 1, 4.5),
+                0)));
 
         var sideCount = Math.Max(2, (int)Math.Ceiling(bounds.Height / SampleSpacing) + 1);
         if (!leftChanged)
@@ -485,7 +490,12 @@ internal sealed class WindowSnowPatch
                 sideCount,
                 bounds.Top,
                 bounds.Height,
-                (y, amount, height) => SnowDropped?.Invoke(new SnowRelease(previous.Left - amount * 0.45, y, Math.Clamp(amount * 0.85, 8, 22), Math.Clamp(height * 0.7, 8, 24), -12)));
+                (y, amount, height) => SnowDropped?.Invoke(new SnowRelease(
+                    previous.Left - amount * 0.45,
+                    y,
+                    Math.Clamp(amount * 0.5, 1.5, 6),
+                    Math.Clamp(height * 0.45, 1.5, 4),
+                    -12)));
         }
 
         if (!rightChanged)
@@ -497,7 +507,12 @@ internal sealed class WindowSnowPatch
                 sideCount,
                 bounds.Top,
                 bounds.Height,
-                (y, amount, height) => SnowDropped?.Invoke(new SnowRelease(previous.Right + amount * 0.45, y, Math.Clamp(amount * 0.85, 8, 22), Math.Clamp(height * 0.7, 8, 24), 12)));
+                (y, amount, height) => SnowDropped?.Invoke(new SnowRelease(
+                    previous.Right + amount * 0.45,
+                    y,
+                    Math.Clamp(amount * 0.5, 1.5, 6),
+                    Math.Clamp(height * 0.45, 1.5, 4),
+                    12)));
         }
 
         Bounds = bounds;
@@ -644,8 +659,8 @@ internal sealed class WindowSnowPatch
         ReleaseProfileInChunks(_top, step, (start, end, averageHeight, centerIndex, activeCount) =>
         {
             var centerX = Bounds.Left + centerIndex * step;
-            var width = Math.Clamp(activeCount * step, 12, 48);
-            var height = Math.Clamp(averageHeight * 0.72, 2.2, 14);
+            var width = Math.Clamp(activeCount * step, 2.5, 8);
+            var height = Math.Clamp(averageHeight * 0.45, 1, 4.5);
             var centerY = Bounds.Top - averageHeight * 0.45;
             SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, 0));
         });
@@ -663,8 +678,8 @@ internal sealed class WindowSnowPatch
         ReleaseProfileInChunks(profile, step, (start, end, averageHeight, centerIndex, activeCount) =>
         {
             var centerY = Bounds.Top + centerIndex * step;
-            var width = Math.Clamp(averageHeight * 0.85, 8, 22);
-            var height = Math.Clamp(activeCount * step * 0.7, 8, 28);
+            var width = Math.Clamp(averageHeight * 0.5, 1.5, 6);
+            var height = Math.Clamp(activeCount * step * 0.45, 1.5, 4);
             var centerX = edgeX + outwardDirection * averageHeight * 0.45;
             SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, outwardDirection * 12));
         });
@@ -677,7 +692,7 @@ internal sealed class WindowSnowPatch
         double sampleSpacing,
         Action<int, int, double, int, int> releaseChunk)
     {
-        const int samplesPerChunk = 4;
+        const int samplesPerChunk = 2;
         for (var start = 0; start < profile.Length; start += samplesPerChunk)
         {
             var end = Math.Min(profile.Length - 1, start + samplesPerChunk - 1);
@@ -752,7 +767,7 @@ internal sealed class WindowSnowPatch
         {
             var end = start;
             while (end + 1 < outsideSamples.Count &&
-                   end - start + 1 < 4 &&
+                   end - start + 1 < 2 &&
                    outsideSamples[end + 1].Coordinate - outsideSamples[end].Coordinate <= sourceStep * 1.5)
             {
                 end++;
