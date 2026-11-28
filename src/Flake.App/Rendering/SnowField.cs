@@ -20,7 +20,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
 
     private readonly List<Snowflake> _particles = [];
     private readonly List<SnowDrift> _snowDrifts = [];
-    private const int MaximumSnowDriftCount = 480;
+    private const int MaximumSnowDriftCount = 180;
     private readonly List<Snowball> _snowballs = [];
     private readonly List<Snowman> _snowmen = [];
     private readonly SnowSurface _snowSurface = new();
