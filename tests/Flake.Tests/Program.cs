@@ -231,6 +231,8 @@ internal static class Program
         patch.UpdateBounds(new Rect(180, 140, 400, 300));
 
         Assert(releases.Count > 0, "moving a window must release its accumulated snow");
+        Assert(releases.All(release => release.ExcludedWindowHandle == patch.Handle),
+            "every released piece must retain the handle of the window that moved");
         Assert(releases.Any(release => Math.Abs(release.X - 300) < 12),
             "top snow must fall from the old screen-space position");
         Assert(releases.Any(release => Math.Abs(release.X - 100) < 12 && Math.Abs(release.Y - 200) < 12),
