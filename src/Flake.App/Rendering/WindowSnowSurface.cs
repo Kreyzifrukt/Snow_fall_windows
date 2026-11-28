@@ -55,6 +55,8 @@ internal sealed class WindowSnowSurface : IDisposable
             WinEventOutOfContext);
     }
 
+    public bool HasLocationChangeHook => _locationChangeHook != IntPtr.Zero;
+
     /// <summary>Returns true once for each coalesced batch of top-level window movement events.</summary>
     public bool ConsumeRefreshRequest() => Interlocked.Exchange(ref _refreshRequested, 0) != 0;
 
