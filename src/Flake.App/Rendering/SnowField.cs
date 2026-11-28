@@ -302,13 +302,28 @@ internal sealed class SnowField : FrameworkElement, IDisposable
 
                 if (nextY - radius > height)
                 {
-                    _particles.RemoveAt(particleIndex);
+                    // A missed surface sample must not permanently drain the emitter.
+                    // Respawn while emission is enabled; when emission is stopped,
+                    // let the remaining particles leave naturally.
+                    if (_snowfallState.ShouldRespawnLandedParticles)
+                    {
+                        RespawnParticle(particle, radius, width, height);
+                    }
+                    else
+                    {
+                        _particles.RemoveAt(particleIndex);
+                    }
                     continue;
                 }
 
                 particle.X = nextX;
                 particle.Y = nextY;
             }
+        }
+
+        if (_snowfallState.ShouldAdvanceExistingParticles && _snowfallState.IsGenerating)
+        {
+            EnsureParticlePopulation(width, height);
         }
 
         var objectsChanged = false;
@@ -332,6 +347,15 @@ internal sealed class SnowField : FrameworkElement, IDisposable
         particle.X = _random.NextDouble() * width;
         particle.VelocityX = 0;
         particle.VelocityY = 0;
+    }
+
+    private void EnsureParticlePopulation(double width, double height)
+    {
+        var missingParticles = _settings.ParticleCount - _particles.Count;
+        for (var index = 0; index < missingParticles; index++)
+        {
+            _particles.Add(CreateParticle(randomY: true));
+        }
     }
 
     private void StartSnowGathering(WpfPoint position)

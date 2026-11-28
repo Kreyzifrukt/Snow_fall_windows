@@ -144,17 +144,56 @@ internal sealed class WindowSnowSurface
 
     public bool TryLandFlake(double oldX, double oldBottom, double newX, double newBottom, double radius, double viewportWidth)
     {
+        // A wrapped particle has crossed the whole viewport. It did not travel across
+        // the intervening windows, so that segment must not participate in collision tests.
         if (viewportWidth > 0 && Math.Abs(newX - oldX) > viewportWidth * 0.5)
         {
             return false;
         }
 
-        foreach (var patch in _orderedPatches)
+        WindowSnowPatch? landingPatch = null;
+        var landingProgress = double.PositiveInfinity;
+        var landingX = 0.0;
+        var landingY = 0.0;
+
+        // EnumWindows supplies front-to-back order. Find the first physical surface
+        // crossed by the particle, not merely the first window in the list.
+        for (var patchIndex = 0; patchIndex < _orderedPatches.Count; patchIndex++)
         {
-            if (patch.TryLandFlake(oldX, oldBottom, newX, newBottom, radius)) return true;
+            var patch = _orderedPatches[patchIndex];
+            if (!patch.TryFindLanding(oldX, oldBottom, newX, newBottom,
+                    out var progress, out var candidateX, out var candidateY))
+            {
+                continue;
+            }
+
+            // A window behind a foreground window is not a landing surface at this point.
+            var isOccluded = false;
+            for (var frontIndex = 0; frontIndex < patchIndex; frontIndex++)
+            {
+                if (_orderedPatches[frontIndex].Bounds.Contains(new WpfPoint(candidateX, candidateY)))
+                {
+                    isOccluded = true;
+                    break;
+                }
+            }
+
+            if (!isOccluded && progress < landingProgress)
+            {
+                landingPatch = patch;
+                landingProgress = progress;
+                landingX = candidateX;
+                landingY = candidateY;
+            }
         }
 
-        return false;
+        if (landingPatch is null)
+        {
+            return false;
+        }
+
+        landingPatch.DepositTop(landingX, Math.Max(0.45, radius * 0.22));
+        return true;
     }
 
     public bool TryHitBallEdge(
@@ -360,27 +399,75 @@ internal sealed class WindowSnowPatch
 
     public bool TryLandFlake(double oldX, double oldBottom, double newX, double newBottom, double radius)
     {
+        if (!TryFindLanding(oldX, oldBottom, newX, newBottom,
+                out _, out var landingX, out _))
+        {
+            return false;
+        }
+
+        DepositTop(landingX, Math.Max(0.45, radius * 0.22));
+        return true;
+    }
+
+    internal bool TryFindLanding(
+        double oldX,
+        double oldBottom,
+        double newX,
+        double newBottom,
+        out double landingProgress,
+        out double landingX,
+        out double landingY)
+    {
+        landingProgress = 0;
+        landingX = 0;
+        landingY = 0;
+
+        // Only a downward crossing can leave snow on the top edge.
+        if (newBottom <= oldBottom + 0.0001 || Bounds.Width <= 0)
+        {
+            return false;
+        }
+
         var span = Math.Max(Math.Abs(newX - oldX), Math.Abs(newBottom - oldBottom));
-        var steps = Math.Clamp((int)Math.Ceiling(span / SampleSpacing), 1, 64);
-        var previousGap = double.NegativeInfinity;
-        for (var step = 0; step <= steps; step++)
+        var steps = Math.Clamp((int)Math.Ceiling(span / (SampleSpacing * 0.5)), 1, 256);
+
+        var previousProgress = 0.0;
+        var previousGap = oldBottom - (Bounds.Top - GetTopHeight(
+            Math.Clamp(oldX, Bounds.Left, Bounds.Right)));
+
+        for (var step = 1; step <= steps; step++)
         {
             var progress = (double)step / steps;
             var x = oldX + (newX - oldX) * progress;
-            if (x < Bounds.Left || x > Bounds.Right)
+            var bottom = oldBottom + (newBottom - oldBottom) * progress;
+            var sampleX = Math.Clamp(x, Bounds.Left, Bounds.Right);
+            var surfaceY = Bounds.Top - GetTopHeight(sampleX);
+            var gap = bottom - surfaceY;
+
+            // Keep evaluating the trajectory outside the window's horizontal span.
+            // Otherwise entering the rectangle while already below its top is mistaken
+            // for a collision, which makes flakes stick to invisible points in mid-air.
+            if (previousGap <= 0 && gap >= 0 &&
+                (previousGap < -0.0001 || gap > 0.0001))
             {
-                previousGap = double.NegativeInfinity;
-                continue;
+                var denominator = gap - previousGap;
+                var segmentFraction = Math.Abs(denominator) < 0.0001
+                    ? 0
+                    : Math.Clamp(-previousGap / denominator, 0, 1);
+                var crossingProgress = previousProgress +
+                    (progress - previousProgress) * segmentFraction;
+                var crossingX = oldX + (newX - oldX) * crossingProgress;
+
+                if (crossingX >= Bounds.Left - 0.001 && crossingX <= Bounds.Right + 0.001)
+                {
+                    landingProgress = crossingProgress;
+                    landingX = Math.Clamp(crossingX, Bounds.Left, Bounds.Right);
+                    landingY = Bounds.Top - GetTopHeight(landingX);
+                    return true;
+                }
             }
 
-            var bottom = oldBottom + (newBottom - oldBottom) * progress;
-            var surfaceY = Bounds.Top - GetTopHeight(x);
-            var gap = bottom - surfaceY;
-            if (previousGap <= 0 && gap >= 0)
-            {
-                DepositTop(x, Math.Max(0.45, radius * 0.22));
-                return true;
-            }
+            previousProgress = progress;
             previousGap = gap;
         }
 

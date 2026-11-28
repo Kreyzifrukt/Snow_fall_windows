@@ -13,6 +13,9 @@ internal static class Program
             ("window profile follows resize", WindowProfileFollowsResize),
             ("snow falls when its window moves", WindowMoveReleasesAccumulatedSnow),
             ("fast flake path lands on window surface", FastFlakePathLands),
+            ("entering a window below its top does not land", EnteringWindowBelowTopDoesNotLand),
+            ("window collision only accepts downward motion", WindowCollisionRequiresDownwardMotion),
+            ("window top crossing at horizontal entry is detected", WindowTopCrossingAtHorizontalEntryIsDetected),
             ("desktop profile survives viewport resize", DesktopProfileSurvivesResize),
             ("screen bounds convert through WPF transform", ScreenBoundsConvertThroughTransform),
             ("stopping emission keeps existing particles active", StopEmissionKeepsExistingParticlesActive)
@@ -63,6 +66,29 @@ internal static class Program
         var landed = patch.TryLandFlake(200, 80, 350, 130, 3);
         Assert(landed, "a diagonal path crossing the top edge must register a landing");
         Assert(patch.GetTopHeight(300) > 0, "landing must deposit snow at the crossing location");
+    }
+
+    private static void EnteringWindowBelowTopDoesNotLand()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(30), new Rect(100, 100, 400, 300));
+        var landed = patch.TryLandFlake(50, 120, 150, 125, 3);
+        Assert(!landed, "moving horizontally into a window below its top edge must not register a landing");
+        Assert(patch.GetTopHeight(120) < 0.01, "a false collision must not deposit snow");
+    }
+
+    private static void WindowCollisionRequiresDownwardMotion()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(31), new Rect(100, 100, 400, 300));
+        var landed = patch.TryLandFlake(150, 130, 150, 80, 3);
+        Assert(!landed, "an upward-moving flake must not land on a top edge");
+    }
+
+    private static void WindowTopCrossingAtHorizontalEntryIsDetected()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(32), new Rect(100, 100, 400, 300));
+        var landed = patch.TryLandFlake(50, 80, 150, 120, 3);
+        Assert(landed, "a falling path crossing the top edge at the window boundary must land");
+        Assert(patch.GetTopHeight(100) > 0, "snow must be deposited at the actual crossing point");
     }
 
     private static void DesktopProfileSurvivesResize()
