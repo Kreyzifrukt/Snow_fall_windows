@@ -19,6 +19,8 @@ internal sealed class SnowField : FrameworkElement, IDisposable
     private const double SnowballHitTestPadding = 5.0;
 
     private readonly List<Snowflake> _particles = [];
+    private readonly List<SnowDrift> _snowDrifts = [];
+    private const int MaximumSnowDriftCount = 180;
     private readonly List<Snowball> _snowballs = [];
     private readonly List<Snowman> _snowmen = [];
     private readonly SnowSurface _snowSurface = new();
@@ -51,7 +53,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
     public SnowField()
     {
         IsHitTestVisible = true;
-        _windowSnowSurface.SnowDropped += SpawnFallingSnow;
+        _windowSnowSurface.SnowDropped += SpawnSnowDrift;
         Loaded += (_, _) => ResetParticles();
         SizeChanged += (_, _) => HandleViewportSizeChanged();
         MouseLeftButtonDown += HandleMouseLeftButtonDown;
@@ -203,6 +205,36 @@ internal sealed class SnowField : FrameworkElement, IDisposable
             }
         }
 
+        foreach (var drift in _snowDrifts)
+        {
+            var bounds = new Rect(
+                drift.X - drift.Width * 0.5,
+                drift.Y - drift.Height * 0.5,
+                drift.Width,
+                drift.Height);
+            drawingContext.PushTransform(new RotateTransform(
+                drift.Rotation * 180 / Math.PI, drift.X, drift.Y));
+            drawingContext.DrawEllipse(
+                SnowBrushes.BallShadow,
+                null,
+                new WpfPoint(drift.X + drift.Width * 0.05, drift.Y + drift.Height * 0.36),
+                drift.Width * 0.46,
+                drift.Height * 0.34);
+            drawingContext.DrawRoundedRectangle(
+                SnowBrushes.BallFill,
+                SnowBrushes.BallOutline,
+                bounds,
+                drift.Height * 0.46,
+                drift.Height * 0.46);
+            drawingContext.DrawEllipse(
+                SnowBrushes.BallHighlight,
+                null,
+                new WpfPoint(drift.X - drift.Width * 0.16, drift.Y - drift.Height * 0.18),
+                drift.Width * 0.18,
+                drift.Height * 0.16);
+            drawingContext.Pop();
+        }
+
         if (_formingSnowball is not null)
         {
             DrawSnowball(drawingContext, _formingSnowball);
@@ -239,6 +271,11 @@ internal sealed class SnowField : FrameworkElement, IDisposable
         {
             _windowSnowSurface.Refresh(PointFromScreen, Environment.ProcessId, width, height);
             _lastWindowRefresh = now;
+        }
+
+        if (_snowfallState.ShouldAdvanceExistingParticles && _snowDrifts.Count > 0)
+        {
+            UpdateSnowDrifts(delta, now.TotalSeconds, width, height);
         }
 
         if (_snowfallState.ShouldAdvanceExistingParticles && _particles.Count > 0)
@@ -1171,21 +1208,70 @@ internal sealed class SnowField : FrameworkElement, IDisposable
         }
     }
 
-    private void SpawnFallingSnow(double x, double y, double amount)
+    private void SpawnSnowDrift(SnowRelease release)
     {
-        if (_particles.Count >= Math.Min(900, _settings.ParticleCount + 240)) return;
-        _particles.Add(new Snowflake
+        if (_snowDrifts.Count >= MaximumSnowDriftCount)
         {
-            X = x,
-            Y = y,
-            VelocityX = (_random.NextDouble() - 0.5) * 65,
-            VelocityY = _random.NextDouble() * 12,
-            Radius = Math.Clamp(0.7 + Math.Sqrt(amount) * 0.35, 0.8, 2.4),
-            FallSpeed = 35 + _random.NextDouble() * 45,
-            Drift = 5 + _random.NextDouble() * 15,
-            Phase = _random.NextDouble() * Math.PI * 2,
-            Opacity = 0.55 + _random.NextDouble() * 0.35
-        });
+            var nearest = _snowDrifts
+                .MinBy(drift =>
+                {
+                    var dx = drift.X - release.X;
+                    var dy = drift.Y - release.Y;
+                    return dx * dx + dy * dy;
+                });
+            nearest?.Absorb(release);
+            return;
+        }
+
+        _snowDrifts.Add(new SnowDrift(release, _random));
+    }
+
+    private void UpdateSnowDrifts(double delta, double elapsed, double width, double height)
+    {
+        var windSign = _settings.WindDirection == WindDirection.LeftToRight ? 1 : -1;
+        var wind = _settings.WindEnabled ? _settings.WindSpeed * windSign : 0;
+
+        for (var index = _snowDrifts.Count - 1; index >= 0; index--)
+        {
+            var drift = _snowDrifts[index];
+            if (drift.Delay > 0)
+            {
+                drift.Delay = Math.Max(0, drift.Delay - delta);
+                continue;
+            }
+
+            var oldX = drift.X;
+            var oldBottom = drift.Y + drift.Height * 0.5;
+            drift.VelocityY = Math.Min(520, drift.VelocityY + 620 * delta);
+            drift.VelocityX += wind * 0.24 * delta;
+            drift.VelocityX *= Math.Exp(-0.48 * delta);
+            drift.Rotation += drift.AngularVelocity * delta;
+
+            var nextX = drift.X +
+                (drift.VelocityX + Math.Sin(elapsed * 1.25 + drift.Phase) * 9) * delta;
+            var nextY = drift.Y + drift.VelocityY * delta;
+            var halfWidth = drift.Width * 0.5;
+            nextX = Math.Clamp(nextX, halfWidth, Math.Max(halfWidth, width - halfWidth));
+            var nextBottom = nextY + drift.Height * 0.5;
+
+            if (_windowSnowSurface.TryLandDrift(
+                    oldX, oldBottom, nextX, nextBottom, drift.Width, drift.Height))
+            {
+                _snowDrifts.RemoveAt(index);
+                continue;
+            }
+
+            var surfaceY = height - _snowSurface.GetHeightAt(nextX);
+            if (nextBottom >= surfaceY || nextY - drift.Height * 0.5 > height)
+            {
+                _snowSurface.AccumulateDrift(nextX, drift.Width, drift.Height);
+                _snowDrifts.RemoveAt(index);
+                continue;
+            }
+
+            drift.X = nextX;
+            drift.Y = nextY;
+        }
     }
 
     private void ClampInteractiveObjectsToViewport(double width, double height)
@@ -1311,6 +1397,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
 
         _snowSurface.ClearImmediately();
         _windowSnowSurface.Clear();
+        _snowDrifts.Clear();
         var height = Math.Max(ActualHeight, 1);
         foreach (var particle in _particles)
         {

@@ -115,6 +115,42 @@ internal sealed class SnowSurface
         return _heights[leftIndex] + (_heights[rightIndex] - _heights[leftIndex]) * blend;
     }
 
+    public void AccumulateDrift(double x, double width, double height)
+    {
+        if (IsClearing || _heights.Length < 2 || _sampleSpacing <= 0)
+        {
+            return;
+        }
+
+        var center = Math.Clamp(x, 0, _width);
+        var centerIndex = (int)Math.Round(center / _sampleSpacing);
+        var spread = Math.Clamp(width * 0.62, 14, 72);
+        var sigma = spread * 0.48;
+        var affectedSamples = (int)Math.Ceiling(spread / _sampleSpacing);
+        var depositAmount = Math.Clamp(height * 0.62, 1.2, 9);
+        var changed = false;
+
+        for (var index = Math.Max(0, centerIndex - affectedSamples);
+             index <= Math.Min(_heights.Length - 1, centerIndex + affectedSamples);
+             index++)
+        {
+            var distance = (index - centerIndex) * _sampleSpacing;
+            var weight = Math.Exp(-(distance * distance) / (2 * sigma * sigma));
+            var nextHeight = Math.Min(_heights[index] + depositAmount * weight, MaximumDepth);
+            if (nextHeight > _heights[index])
+            {
+                _heights[index] = nextHeight;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            _hasSnow = true;
+            _geometryDirty = true;
+        }
+    }
+
     public void Accumulate(double x, double particleRadius)
     {
         if (IsClearing || _heights.Length < 2 || _sampleSpacing <= 0)

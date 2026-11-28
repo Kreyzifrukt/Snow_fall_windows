@@ -33,7 +33,7 @@ internal sealed class WindowSnowSurface
     private readonly Dictionary<IntPtr, WindowSnowPatch> _patches = [];
     private List<WindowSnowPatch> _orderedPatches = [];
 
-    public event Action<double, double, double>? SnowDropped;
+    public event Action<SnowRelease>? SnowDropped;
 
     public static bool IsFullscreenForegroundWindow(int ownProcessId)
     {
@@ -99,7 +99,7 @@ internal sealed class WindowSnowSurface
             if (!_patches.TryGetValue(handle, out var patch))
             {
                 patch = new WindowSnowPatch(handle, bounds);
-                patch.SnowDropped += (x, y, amount) => SnowDropped?.Invoke(x, y, amount);
+                patch.SnowDropped += release => SnowDropped?.Invoke(release);
                 _patches.Add(handle, patch);
             }
             else
@@ -142,6 +142,63 @@ internal sealed class WindowSnowSurface
         }
         surfaceY = 0;
         return false;
+    }
+
+    public bool TryLandDrift(
+        double oldX,
+        double oldBottom,
+        double newX,
+        double newBottom,
+        double driftWidth,
+        double driftHeight)
+    {
+        var halfWidth = Math.Max(4, driftWidth * 0.5);
+        var offsets = new[] { -halfWidth * 0.72, 0.0, halfWidth * 0.72 };
+        WindowSnowPatch? landingPatch = null;
+        var landingProgress = double.PositiveInfinity;
+        var landingCenterX = 0.0;
+        var landingY = 0.0;
+
+        for (var patchIndex = 0; patchIndex < _orderedPatches.Count; patchIndex++)
+        {
+            var patch = _orderedPatches[patchIndex];
+            foreach (var offset in offsets)
+            {
+                if (!patch.TryFindLanding(
+                        oldX + offset, oldBottom, newX + offset, newBottom,
+                        out var progress, out var crossingX, out var crossingY))
+                {
+                    continue;
+                }
+
+                var centerX = oldX + (newX - oldX) * progress;
+                var isOccluded = false;
+                for (var frontIndex = 0; frontIndex < patchIndex; frontIndex++)
+                {
+                    if (_orderedPatches[frontIndex].Bounds.Contains(new WpfPoint(crossingX, crossingY)))
+                    {
+                        isOccluded = true;
+                        break;
+                    }
+                }
+
+                if (!isOccluded && progress < landingProgress)
+                {
+                    landingPatch = patch;
+                    landingProgress = progress;
+                    landingCenterX = centerX;
+                    landingY = crossingY;
+                }
+            }
+        }
+
+        if (landingPatch is null)
+        {
+            return false;
+        }
+
+        landingPatch.DepositDrift(landingCenterX, driftWidth, driftHeight);
+        return true;
     }
 
     public bool TryLandFlake(double oldX, double oldBottom, double newX, double newBottom, double radius, double viewportWidth)
@@ -416,7 +473,7 @@ internal sealed class WindowSnowPatch
             topCount,
             bounds.Left,
             bounds.Width,
-            (x, amount) => SnowDropped?.Invoke(x, previous.Top - amount, amount));
+            (x, amount, width) => SnowDropped?.Invoke(new SnowRelease(x, previous.Top - amount * 0.45, width, Math.Clamp(amount * 0.72, 2.2, 12), 0)));
 
         var sideCount = Math.Max(2, (int)Math.Ceiling(bounds.Height / SampleSpacing) + 1);
         if (!leftChanged)
@@ -428,7 +485,7 @@ internal sealed class WindowSnowPatch
                 sideCount,
                 bounds.Top,
                 bounds.Height,
-                (y, amount) => SnowDropped?.Invoke(previous.Left - amount, y, amount));
+                (y, amount, height) => SnowDropped?.Invoke(new SnowRelease(previous.Left - amount * 0.45, y, Math.Clamp(amount * 0.85, 8, 22), Math.Clamp(height * 0.7, 8, 24), -12)));
         }
 
         if (!rightChanged)
@@ -440,7 +497,7 @@ internal sealed class WindowSnowPatch
                 sideCount,
                 bounds.Top,
                 bounds.Height,
-                (y, amount) => SnowDropped?.Invoke(previous.Right + amount, y, amount));
+                (y, amount, height) => SnowDropped?.Invoke(new SnowRelease(previous.Right + amount * 0.45, y, Math.Clamp(amount * 0.85, 8, 22), Math.Clamp(height * 0.7, 8, 24), 12)));
         }
 
         Bounds = bounds;
@@ -451,6 +508,19 @@ internal sealed class WindowSnowPatch
 
     public void DepositTop(double x, double amount) => Deposit(_top, x - Bounds.Left, Bounds.Width, amount);
     public void DepositSide(double y, double amount, bool left) => Deposit(left ? _left : _right, y - Bounds.Top, Bounds.Height, amount);
+
+    public void DepositDrift(double centerX, double width, double height)
+    {
+        var spacing = Bounds.Width / Math.Max(1, _top.Length - 1);
+        var samples = Math.Max(2, (int)Math.Ceiling(width / Math.Max(spacing, 1)) + 1);
+        var amount = Math.Clamp(height * 0.42, 0.8, 5.5);
+        for (var index = 0; index < samples; index++)
+        {
+            var progress = (double)index / (samples - 1);
+            var x = centerX - width * 0.5 + width * progress;
+            DepositTop(Math.Clamp(x, Bounds.Left, Bounds.Right), amount);
+        }
+    }
 
     public bool TryLandFlake(double oldX, double oldBottom, double newX, double newBottom, double radius)
     {
@@ -571,14 +641,14 @@ internal sealed class WindowSnowPatch
     private void ReleaseTopSnow()
     {
         var step = Bounds.Width / Math.Max(1, _top.Length - 1);
-        for (var i = 0; i < _top.Length; i++)
+        ReleaseProfileInChunks(_top, step, (start, end, averageHeight, centerIndex, activeCount) =>
         {
-            var amount = _top[i];
-            if (amount > 0.25)
-            {
-                SnowDropped?.Invoke(Bounds.Left + i * step, Bounds.Top - amount, amount);
-            }
-        }
+            var centerX = Bounds.Left + centerIndex * step;
+            var width = Math.Clamp(activeCount * step, 12, 48);
+            var height = Math.Clamp(averageHeight * 0.72, 2.2, 14);
+            var centerY = Bounds.Top - averageHeight * 0.45;
+            SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, 0));
+        });
 
         Array.Clear(_top, 0, _top.Length);
     }
@@ -588,17 +658,54 @@ internal sealed class WindowSnowPatch
         var profile = left ? _left : _right;
         var step = Bounds.Height / Math.Max(1, profile.Length - 1);
         var edgeX = left ? Bounds.Left : Bounds.Right;
-        for (var i = 0; i < profile.Length; i++)
+        var outwardDirection = left ? -1 : 1;
+
+        ReleaseProfileInChunks(profile, step, (start, end, averageHeight, centerIndex, activeCount) =>
         {
-            var amount = profile[i];
-            if (amount > 0.25)
-            {
-                var x = left ? edgeX - amount : edgeX + amount;
-                SnowDropped?.Invoke(x, Bounds.Top + i * step, amount);
-            }
-        }
+            var centerY = Bounds.Top + centerIndex * step;
+            var width = Math.Clamp(averageHeight * 0.85, 8, 22);
+            var height = Math.Clamp(activeCount * step * 0.7, 8, 28);
+            var centerX = edgeX + outwardDirection * averageHeight * 0.45;
+            SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, outwardDirection * 12));
+        });
 
         Array.Clear(profile, 0, profile.Length);
+    }
+
+    private static void ReleaseProfileInChunks(
+        double[] profile,
+        double sampleSpacing,
+        Action<int, int, double, int, int> releaseChunk)
+    {
+        const int samplesPerChunk = 4;
+        for (var start = 0; start < profile.Length; start += samplesPerChunk)
+        {
+            var end = Math.Min(profile.Length - 1, start + samplesPerChunk - 1);
+            var weightedPosition = 0.0;
+            var totalHeight = 0.0;
+            var activeCount = 0;
+
+            for (var index = start; index <= end; index++)
+            {
+                var height = profile[index];
+                if (height <= 0.25)
+                {
+                    continue;
+                }
+
+                weightedPosition += index * height;
+                totalHeight += height;
+                activeCount++;
+            }
+
+            if (activeCount == 0 || totalHeight <= 0)
+            {
+                continue;
+            }
+
+            var centerIndex = (int)Math.Round(weightedPosition / totalHeight);
+            releaseChunk(start, end, totalHeight / activeCount, centerIndex, activeCount);
+        }
     }
 
     private void ResizeProfiles(double width, double height)
@@ -616,7 +723,7 @@ internal sealed class WindowSnowPatch
         int targetCount,
         double targetStart,
         double targetLength,
-        Action<double, double> releaseOutsideTarget)
+        Action<double, double, double> releaseOutsideTarget)
     {
         var result = new double[targetCount];
         if (source.Length < 2 || sourceLength <= 0 || targetLength <= 0)
@@ -629,18 +736,36 @@ internal sealed class WindowSnowPatch
 
         // Snow that no longer has a physical edge beneath it becomes falling snow.
         var sourceStep = sourceLength / (source.Length - 1);
+        var outsideSamples = new List<(double Coordinate, double Amount)>();
         for (var i = 0; i < source.Length; i++)
         {
             var amount = source[i];
-            if (amount <= 0.25)
+            var coordinate = sourceStart + i * sourceStep;
+            if (amount > 0.25 &&
+                (coordinate < targetStart - 0.5 || coordinate > targetEnd + 0.5))
             {
-                continue;
+                outsideSamples.Add((coordinate, amount));
+            }
+        }
+
+        for (var start = 0; start < outsideSamples.Count; start += 4)
+        {
+            var count = Math.Min(4, outsideSamples.Count - start);
+            var weightedCoordinate = 0.0;
+            var totalAmount = 0.0;
+            for (var offset = 0; offset < count; offset++)
+            {
+                var sample = outsideSamples[start + offset];
+                weightedCoordinate += sample.Coordinate * sample.Amount;
+                totalAmount += sample.Amount;
             }
 
-            var coordinate = sourceStart + i * sourceStep;
-            if (coordinate < targetStart - 0.5 || coordinate > targetEnd + 0.5)
+            if (totalAmount > 0.25)
             {
-                releaseOutsideTarget(coordinate, amount);
+                releaseOutsideTarget(
+                    weightedCoordinate / totalAmount,
+                    totalAmount / count,
+                    Math.Max(sourceStep, count * sourceStep));
             }
         }
 

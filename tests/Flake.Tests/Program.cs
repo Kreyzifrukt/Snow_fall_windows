@@ -11,6 +11,9 @@ internal static class Program
         var tests = new (string Name, Action Run)[]
         {
             ("window profile preserves screen coordinates when resized", WindowProfilePreservesScreenCoordinates),
+            ("released window snow is grouped into drift chunks", ReleasedWindowSnowIsGroupedIntoDrifts),
+            ("falling drift deposits a wide snow mound on a window", FallingDriftDepositsWideWindowMound),
+            ("falling drift deposits a soft mound on desktop", FallingDriftDepositsSoftGroundMound),
             ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
             ("shrinking window height releases snow beyond bottom edge", ShrinkingWindowHeightReleasesSnow),
             ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
@@ -52,6 +55,46 @@ internal static class Program
         AssertNear(before, patch.GetTopHeight(300), 0.8, "screen-space top profile");
         Assert(patch.GetTopHeight(520) < 0.01,
             "newly exposed window area must not inherit stretched snow");
+    }
+
+    private static void ReleasedWindowSnowIsGroupedIntoDrifts()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(40), new Rect(100, 100, 320, 240));
+        for (var x = 112.0; x <= 408; x += 8)
+        {
+            patch.DepositTop(x, 5);
+        }
+
+        var releases = new List<SnowRelease>();
+        patch.SnowDropped += releases.Add;
+        patch.ReleaseAllSnow();
+
+        Assert(releases.Count > 0, "removing a window must release its snow");
+        Assert(releases.Count < 20, "snow must be grouped instead of spawning one object per sample");
+        Assert(releases.Any(release => release.Width >= 24),
+            "released snow should form visible clumps, not individual flakes");
+    }
+
+    private static void FallingDriftDepositsWideWindowMound()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(41), new Rect(100, 100, 320, 240));
+        patch.DepositDrift(260, 40, 8);
+
+        Assert(patch.GetTopHeight(245) > 0.5, "the left side of the clump must deposit snow");
+        Assert(patch.GetTopHeight(275) > 0.5, "the right side of the clump must deposit snow");
+        Assert(patch.GetTopHeight(260) > patch.GetTopHeight(300),
+            "the deposited snow should form a centered mound");
+    }
+
+    private static void FallingDriftDepositsSoftGroundMound()
+    {
+        var surface = new SnowSurface();
+        surface.Resize(400, 300);
+        surface.AccumulateDrift(200, 40, 8);
+
+        Assert(surface.GetHeightAt(200) > 1, "a falling drift must add visible snow");
+        Assert(surface.GetHeightAt(200) > surface.GetHeightAt(150),
+            "the deposited drift should form a soft mound rather than a flat strip");
     }
 
     private static void ShrinkingWindowReleasesSnowBeyondNewEdge()
