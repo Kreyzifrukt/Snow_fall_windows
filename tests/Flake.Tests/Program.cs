@@ -23,6 +23,7 @@ internal static class Program
             ("last snow profile segments stay inside resized window bounds", WindowSnowSegmentsStayWithinResizedBounds),
             ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
             ("moving a window releases snow at its old screen coordinates", WindowMoveReleasesSnowAtOldScreenCoordinates),
+            ("released snow cannot land back on its moved window", ReleasedSnowCannotLandOnItsMovedWindow),
             ("fast flake path lands on window surface", FastFlakePathLands),
             ("entering a window below its top does not land", EnteringWindowBelowTopDoesNotLand),
             ("window collision only accepts downward motion", WindowCollisionRequiresDownwardMotion),
@@ -238,6 +239,29 @@ internal static class Program
             "the moved window must not carry its old top snow");
         Assert(patch.GetSideHeight(200, left: true) < 0.01,
             "the moved window must not carry its old side snow");
+    }
+
+    private static void ReleasedSnowCannotLandOnItsMovedWindow()
+    {
+        var handle = new IntPtr(45);
+        var release = new SnowRelease(150, 100, 4, 2, 0, handle);
+        var drift = new SnowDrift(release, new Random(1));
+        Assert(drift.ExcludedWindowHandle == handle,
+            "a falling piece must remember which moving window released it");
+
+        var patch = new WindowSnowPatch(handle, new Rect(100, 100, 300, 200));
+        var landedBackOnSource = WindowSnowSurface.TryLandDriftOnPatches(
+            new[] { patch }, 150, 90, 150, 110, 4, 2, drift.ExcludedWindowHandle);
+
+        Assert(!landedBackOnSource,
+            "released snow must ignore the same window after that window has moved");
+        Assert(patch.GetTopHeight(150) < 0.01,
+            "the moving source window must not receive its released snow again");
+
+        var landedOnAnotherSurface = WindowSnowSurface.TryLandDriftOnPatches(
+            new[] { patch }, 150, 90, 150, 110, 4, 2, IntPtr.Zero);
+        Assert(landedOnAnotherSurface,
+            "the same falling path must still land when the surface is not excluded");
     }
 
     private static void FastFlakePathLands()
