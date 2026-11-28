@@ -248,7 +248,11 @@ internal sealed class SnowField : FrameworkElement, IDisposable
         var cursorChanged = UpdateCursorState();
         var width = Math.Max(ActualWidth, 1);
         var height = Math.Max(ActualHeight, 1);
-        if (now - _lastWindowRefresh >= TimeSpan.FromMilliseconds(350))
+        var fallbackRefreshInterval = _windowSnowSurface.HasLocationChangeHook
+            ? TimeSpan.FromMilliseconds(650)
+            : TimeSpan.FromMilliseconds(50);
+        if (_windowSnowSurface.ConsumeRefreshRequest() ||
+            now - _lastWindowRefresh >= fallbackRefreshInterval)
         {
             _windowSnowSurface.Refresh(PointFromScreen, Environment.ProcessId, width, height);
             _lastWindowRefresh = now;
@@ -1423,6 +1427,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
 
         _disposed = true;
         CompositionTarget.Rendering -= OnRendering;
+        _windowSnowSurface.Dispose();
     }
 
     private static class SnowBrushes
