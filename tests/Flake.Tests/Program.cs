@@ -102,12 +102,12 @@ internal static class Program
         var patch = new WindowSnowPatch(new IntPtr(10), new Rect(100, 100, 400, 300));
         patch.DepositTop(150, 8);
         patch.DepositTop(350, 8);
-        var released = new List<(double X, double Y, double Amount)>();
-        patch.SnowDropped += (x, y, amount) => released.Add((x, y, amount));
+        var released = new List<SnowRelease>();
+        patch.SnowDropped += released.Add;
 
         patch.UpdateBounds(new Rect(100, 100, 200, 300));
 
-        Assert(released.Any(drop => drop.X > 200 && drop.Amount > 0.25),
+        Assert(released.Any(drop => drop.X > 200 && drop.Height > 0.25),
             "snow beyond the new right edge must be released as falling snow");
         Assert(patch.GetTopHeight(150) > 4,
             "snow still above the overlapping part of the window must remain in place");
@@ -118,12 +118,12 @@ internal static class Program
         var patch = new WindowSnowPatch(new IntPtr(12), new Rect(100, 100, 400, 300));
         patch.DepositSide(150, 8, left: true);
         patch.DepositSide(350, 8, left: true);
-        var released = new List<(double X, double Y, double Amount)>();
-        patch.SnowDropped += (x, y, amount) => released.Add((x, y, amount));
+        var released = new List<SnowRelease>();
+        patch.SnowDropped += released.Add;
 
         patch.UpdateBounds(new Rect(100, 100, 400, 200));
 
-        Assert(released.Any(drop => drop.Y > 300 && drop.Amount > 0.25),
+        Assert(released.Any(drop => drop.Y > 300 && drop.Height > 0.25),
             "snow below the new bottom edge must be released");
         Assert(patch.GetSideHeight(150, left: true) > 4,
             "snow on the overlapping vertical edge must remain");
@@ -146,7 +146,7 @@ internal static class Program
         var patch = new WindowSnowPatch(new IntPtr(2), new Rect(100, 100, 400, 300));
         patch.DepositTop(300, 8);
         var releasedAmount = 0.0;
-        patch.SnowDropped += (_, _, amount) => releasedAmount += amount;
+        patch.SnowDropped += release => releasedAmount += release.Width * release.Height;
         patch.UpdateBounds(new Rect(180, 140, 400, 300));
         Assert(releasedAmount > 0, "moving a window must release snow at the old screen coordinates");
         Assert(patch.GetTopHeight(300) < 0.01, "the moved window must not carry old snow with it");
