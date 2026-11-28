@@ -1198,6 +1198,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
         if (_snowDrifts.Count >= MaximumSnowDriftCount)
         {
             var nearest = _snowDrifts
+                .Where(drift => drift.ExcludedWindowHandle == release.ExcludedWindowHandle)
                 .MinBy(drift =>
                 {
                     var dx = drift.X - release.X;
@@ -1248,7 +1249,8 @@ internal sealed class SnowField : FrameworkElement, IDisposable
             var nextBottom = nextY + drift.Height * 0.5;
 
             if (_windowSnowSurface.TryLandDrift(
-                    oldX, oldBottom, nextX, nextBottom, drift.Width, drift.Height))
+                    oldX, oldBottom, nextX, nextBottom, drift.Width, drift.Height,
+                    drift.ExcludedWindowHandle))
             {
                 _snowDrifts.RemoveAt(index);
                 continue;
