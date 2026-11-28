@@ -75,8 +75,8 @@ internal static class Program
         Assert(releases.Count > 0, "removing a window must release its snow");
         Assert(releases.Count > 10 && releases.Count < 50,
             "snow should release in several small pieces instead of a few large clumps");
-        Assert(releases.All(release => release.Width <= 8),
-            "released pieces must remain small");
+        Assert(releases.All(release => release.Width <= 4.5),
+            "released pieces must stay narrow and separated instead of forming a continuous falling curtain");
     }
 
     private static void ResizingBothEdgesKeepsDriftsSeparate()
@@ -114,9 +114,9 @@ internal static class Program
     {
         var drift = new SnowDrift(new SnowRelease(50, 50, 48, 20, 0), new Random(1));
 
-        Assert(drift.Width <= 10,
+        Assert(drift.Width <= 6,
             "a released snow mass must not become a large clump");
-        Assert(drift.Height <= 5,
+        Assert(drift.Height <= 3,
             "a released snow mass must keep a thin snow-like profile");
 
         for (var index = 0; index < 32; index++)
@@ -124,7 +124,7 @@ internal static class Program
             drift.Absorb(new SnowRelease(50 + index * 0.2, 50, 48, 20, 0));
         }
 
-        Assert(drift.Width <= 10 && drift.Height <= 5,
+        Assert(drift.Width <= 6 && drift.Height <= 3,
             "repeated nearby releases must not turn a small falling piece into a huge clump");
     }
 
