@@ -691,22 +691,32 @@ internal sealed class WindowSnowPatch
         for (var i = 0; i < _top.Length; i++)
         {
             var depth = _top[i];
-            if (depth <= 0.15) continue;
             var x = Bounds.Left + i * topStep;
+            var visibleWidth = Math.Min(topStep + 0.5, Bounds.Right - x);
+            if (depth <= 0.15 || visibleWidth <= 0.01) continue;
+
             context.DrawRectangle(SnowBrush, null,
-                new Rect(x, Bounds.Top - depth, Math.Max(1, topStep + 0.5), depth));
+                new Rect(x, Bounds.Top - depth, visibleWidth, depth));
         }
 
         var sideStep = Bounds.Height / Math.Max(1, _left.Length - 1);
         for (var i = 0; i < _left.Length; i++)
         {
             var y = Bounds.Top + i * sideStep;
+            var visibleHeight = Math.Min(sideStep + 0.5, Bounds.Bottom - y);
+            if (visibleHeight <= 0.01) continue;
+
             if (_left[i] > 0.15)
+            {
                 context.DrawRectangle(SnowBrush, null,
-                    new Rect(Bounds.Left - _left[i], y, _left[i], Math.Max(1, sideStep + 0.5)));
+                    new Rect(Bounds.Left - _left[i], y, _left[i], visibleHeight));
+            }
+
             if (_right[i] > 0.15)
+            {
                 context.DrawRectangle(SnowBrush, null,
-                    new Rect(Bounds.Right, y, _right[i], Math.Max(1, sideStep + 0.5)));
+                    new Rect(Bounds.Right, y, _right[i], visibleHeight));
+            }
         }
     }
 
