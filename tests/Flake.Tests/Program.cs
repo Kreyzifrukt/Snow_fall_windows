@@ -11,14 +11,16 @@ internal static class Program
         var tests = new (string Name, Action Run)[]
         {
             ("window profile preserves screen coordinates when resized", WindowProfilePreservesScreenCoordinates),
-            ("released window snow is grouped into drift chunks", ReleasedWindowSnowIsGroupedIntoDrifts),
+            ("released window snow is grouped into small drift chunks", ReleasedWindowSnowIsGroupedIntoDrifts),
+            ("a small edge shrink releases a small snow piece", SmallEdgeShrinkReleasesSnowPiece),
+            ("released snow masses stay small", ReleasedSnowMassesStaySmall),
             ("resizing both window edges releases separate snowdrifts", ResizingBothEdgesKeepsDriftsSeparate),
             ("falling drift deposits a wide snow mound on a window", FallingDriftDepositsWideWindowMound),
             ("falling drift deposits a soft mound on desktop", FallingDriftDepositsSoftGroundMound),
             ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
             ("shrinking window height releases snow beyond bottom edge", ShrinkingWindowHeightReleasesSnow),
             ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
-            ("snow falls when its window moves", WindowMoveReleasesAccumulatedSnow),
+            ("snow stays attached while its window moves", WindowMoveKeepsAccumulatedSnowAttached),
             ("fast flake path lands on window surface", FastFlakePathLands),
             ("entering a window below its top does not land", EnteringWindowBelowTopDoesNotLand),
             ("window collision only accepts downward motion", WindowCollisionRequiresDownwardMotion),
@@ -71,9 +73,10 @@ internal static class Program
         patch.ReleaseAllSnow();
 
         Assert(releases.Count > 0, "removing a window must release its snow");
-        Assert(releases.Count < 20, "snow must be grouped instead of spawning one object per sample");
-        Assert(releases.Any(release => release.Width >= 24),
-            "released snow should form visible clumps, not individual flakes");
+        Assert(releases.Count > 10 && releases.Count < 50,
+            "snow should release in several small pieces instead of a few large clumps");
+        Assert(releases.All(release => release.Width <= 8),
+            "released pieces must remain small");
     }
 
     private static void ResizingBothEdgesKeepsDriftsSeparate()
@@ -90,6 +93,31 @@ internal static class Program
         var minX = releases.Min(release => release.X);
         var maxX = releases.Max(release => release.X);
         Assert(maxX - minX > 300, "snow from opposite edges must not be merged into one clump in the middle");
+    }
+
+    private static void SmallEdgeShrinkReleasesSnowPiece()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(43), new Rect(100, 100, 400, 240));
+        patch.DepositTop(496, 6);
+        var releases = new List<SnowRelease>();
+        patch.SnowDropped += releases.Add;
+
+        patch.UpdateBounds(new Rect(100, 100, 396, 240));
+
+        Assert(releases.Count > 0,
+            "a small amount of surface removed by a resize must release immediately");
+        Assert(releases.All(release => release.Width <= 4.1),
+            "a single lost sample must not wait for a large chunk to form");
+    }
+
+    private static void ReleasedSnowMassesStaySmall()
+    {
+        var drift = new SnowDrift(new SnowRelease(50, 50, 48, 20, 0), new Random(1));
+
+        Assert(drift.Width <= 10,
+            "a released snow mass must not become a large clump");
+        Assert(drift.Height <= 5,
+            "a released snow mass must keep a thin snow-like profile");
     }
 
     private static void FallingDriftDepositsWideWindowMound()
@@ -158,15 +186,23 @@ internal static class Program
             "ordinary application windows must remain eligible for fullscreen detection");
     }
 
-    private static void WindowMoveReleasesAccumulatedSnow()
+    private static void WindowMoveKeepsAccumulatedSnowAttached()
     {
         var patch = new WindowSnowPatch(new IntPtr(2), new Rect(100, 100, 400, 300));
         patch.DepositTop(300, 8);
-        var releasedAmount = 0.0;
-        patch.SnowDropped += release => releasedAmount += release.Width * release.Height;
+        patch.DepositSide(200, 6, left: true);
+        var topHeight = patch.GetTopHeight(300);
+        var sideHeight = patch.GetSideHeight(200, left: true);
+        var releases = new List<SnowRelease>();
+        patch.SnowDropped += releases.Add;
+
         patch.UpdateBounds(new Rect(180, 140, 400, 300));
-        Assert(releasedAmount > 0, "moving a window must release snow at the old screen coordinates");
-        Assert(patch.GetTopHeight(300) < 0.01, "the moved window must not carry old snow with it");
+
+        Assert(releases.Count == 0, "moving a window must not release its accumulated snow");
+        AssertNear(topHeight, patch.GetTopHeight(380), 0.5,
+            "top snow must move with the window");
+        AssertNear(sideHeight, patch.GetSideHeight(240, left: true), 0.5,
+            "side snow must move with the window");
     }
 
     private static void FastFlakePathLands()
