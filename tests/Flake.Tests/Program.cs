@@ -20,7 +20,7 @@ internal static class Program
             ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
             ("shrinking window height releases snow beyond bottom edge", ShrinkingWindowHeightReleasesSnow),
             ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
-            ("snow stays attached while its window moves", WindowMoveKeepsAccumulatedSnowAttached),
+            ("moving a window releases snow at its old screen coordinates", WindowMoveReleasesSnowAtOldScreenCoordinates),
             ("fast flake path lands on window surface", FastFlakePathLands),
             ("entering a window below its top does not land", EnteringWindowBelowTopDoesNotLand),
             ("window collision only accepts downward motion", WindowCollisionRequiresDownwardMotion),
@@ -194,23 +194,25 @@ internal static class Program
             "ordinary application windows must remain eligible for fullscreen detection");
     }
 
-    private static void WindowMoveKeepsAccumulatedSnowAttached()
+    private static void WindowMoveReleasesSnowAtOldScreenCoordinates()
     {
         var patch = new WindowSnowPatch(new IntPtr(2), new Rect(100, 100, 400, 300));
         patch.DepositTop(300, 8);
         patch.DepositSide(200, 6, left: true);
-        var topHeight = patch.GetTopHeight(300);
-        var sideHeight = patch.GetSideHeight(200, left: true);
         var releases = new List<SnowRelease>();
         patch.SnowDropped += releases.Add;
 
         patch.UpdateBounds(new Rect(180, 140, 400, 300));
 
-        Assert(releases.Count == 0, "moving a window must not release its accumulated snow");
-        AssertNear(topHeight, patch.GetTopHeight(380), 0.5,
-            "top snow must move with the window");
-        AssertNear(sideHeight, patch.GetSideHeight(240, left: true), 0.5,
-            "side snow must move with the window");
+        Assert(releases.Count > 0, "moving a window must release its accumulated snow");
+        Assert(releases.Any(release => Math.Abs(release.X - 300) < 12),
+            "top snow must fall from the old screen-space position");
+        Assert(releases.Any(release => Math.Abs(release.X - 100) < 12 && Math.Abs(release.Y - 200) < 12),
+            "side snow must fall from the old screen-space position");
+        Assert(patch.GetTopHeight(300) < 0.01,
+            "the moved window must not carry its old top snow");
+        Assert(patch.GetSideHeight(200, left: true) < 0.01,
+            "the moved window must not carry its old side snow");
     }
 
     private static void FastFlakePathLands()
