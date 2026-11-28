@@ -20,7 +20,7 @@ internal sealed class SnowField : FrameworkElement, IDisposable
 
     private readonly List<Snowflake> _particles = [];
     private readonly List<SnowDrift> _snowDrifts = [];
-    private const int MaximumSnowDriftCount = 180;
+    private const int MaximumSnowDriftCount = 480;
     private readonly List<Snowball> _snowballs = [];
     private readonly List<Snowman> _snowmen = [];
     private readonly SnowSurface _snowSurface = new();
@@ -207,32 +207,13 @@ internal sealed class SnowField : FrameworkElement, IDisposable
 
         foreach (var drift in _snowDrifts)
         {
-            var bounds = new Rect(
-                drift.X - drift.Width * 0.5,
-                drift.Y - drift.Height * 0.5,
-                drift.Width,
-                drift.Height);
-            drawingContext.PushTransform(new RotateTransform(
-                drift.Rotation * 180 / Math.PI, drift.X, drift.Y));
+            // Released pieces use the same pure-white brush as ordinary falling snow.
             drawingContext.DrawEllipse(
-                SnowBrushes.BallShadow,
+                SnowBrushes.Get(238),
                 null,
-                new WpfPoint(drift.X + drift.Width * 0.05, drift.Y + drift.Height * 0.36),
-                drift.Width * 0.46,
-                drift.Height * 0.34);
-            drawingContext.DrawRoundedRectangle(
-                SnowBrushes.BallFill,
-                SnowBrushes.BallOutline,
-                bounds,
-                drift.Height * 0.46,
-                drift.Height * 0.46);
-            drawingContext.DrawEllipse(
-                SnowBrushes.BallHighlight,
-                null,
-                new WpfPoint(drift.X - drift.Width * 0.16, drift.Y - drift.Height * 0.18),
-                drift.Width * 0.18,
-                drift.Height * 0.16);
-            drawingContext.Pop();
+                new WpfPoint(drift.X, drift.Y),
+                drift.Width * 0.5,
+                drift.Height * 0.5);
         }
 
         if (_formingSnowball is not null)
@@ -1219,7 +1200,16 @@ internal sealed class SnowField : FrameworkElement, IDisposable
                     var dy = drift.Y - release.Y;
                     return dx * dx + dy * dy;
                 });
-            nearest?.Absorb(release);
+            if (nearest is not null)
+            {
+                var dx = nearest.X - release.X;
+                var dy = nearest.Y - release.Y;
+                const double maximumMergeDistance = 8;
+                if (dx * dx + dy * dy <= maximumMergeDistance * maximumMergeDistance)
+                {
+                    nearest.Absorb(release);
+                }
+            }
             return;
         }
 
@@ -1245,7 +1235,6 @@ internal sealed class SnowField : FrameworkElement, IDisposable
             drift.VelocityY = Math.Min(520, drift.VelocityY + 620 * delta);
             drift.VelocityX += wind * 0.24 * delta;
             drift.VelocityX *= Math.Exp(-0.48 * delta);
-            drift.Rotation += drift.AngularVelocity * delta;
 
             var nextX = drift.X +
                 (drift.VelocityX + Math.Sin(elapsed * 1.25 + drift.Phase) * 9) * delta;
