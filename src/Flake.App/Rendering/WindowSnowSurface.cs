@@ -198,18 +198,44 @@ internal sealed class WindowSnowSurface : IDisposable
         double newX,
         double newBottom,
         double driftWidth,
-        double driftHeight)
+        double driftHeight,
+        IntPtr excludedWindowHandle = default)
+    {
+        return TryLandDriftOnPatches(
+            _orderedPatches,
+            oldX,
+            oldBottom,
+            newX,
+            newBottom,
+            driftWidth,
+            driftHeight,
+            excludedWindowHandle);
+    }
+
+    internal static bool TryLandDriftOnPatches(
+        IReadOnlyList<WindowSnowPatch> orderedPatches,
+        double oldX,
+        double oldBottom,
+        double newX,
+        double newBottom,
+        double driftWidth,
+        double driftHeight,
+        IntPtr excludedWindowHandle)
     {
         var halfWidth = Math.Max(4, driftWidth * 0.5);
         var offsets = new[] { -halfWidth * 0.72, 0.0, halfWidth * 0.72 };
         WindowSnowPatch? landingPatch = null;
         var landingProgress = double.PositiveInfinity;
         var landingCenterX = 0.0;
-        var landingY = 0.0;
 
-        for (var patchIndex = 0; patchIndex < _orderedPatches.Count; patchIndex++)
+        for (var patchIndex = 0; patchIndex < orderedPatches.Count; patchIndex++)
         {
-            var patch = _orderedPatches[patchIndex];
+            var patch = orderedPatches[patchIndex];
+            if (excludedWindowHandle != IntPtr.Zero && patch.Handle == excludedWindowHandle)
+            {
+                continue;
+            }
+
             foreach (var offset in offsets)
             {
                 if (!patch.TryFindLanding(
@@ -223,7 +249,9 @@ internal sealed class WindowSnowSurface : IDisposable
                 var isOccluded = false;
                 for (var frontIndex = 0; frontIndex < patchIndex; frontIndex++)
                 {
-                    if (_orderedPatches[frontIndex].Bounds.Contains(new WpfPoint(crossingX, crossingY)))
+                    // The excluded source window still occupies its new bounds and
+                    // therefore continues to occlude windows behind it.
+                    if (orderedPatches[frontIndex].Bounds.Contains(new WpfPoint(crossingX, crossingY)))
                     {
                         isOccluded = true;
                         break;
@@ -235,7 +263,6 @@ internal sealed class WindowSnowSurface : IDisposable
                     landingPatch = patch;
                     landingProgress = progress;
                     landingCenterX = centerX;
-                    landingY = crossingY;
                 }
             }
         }
@@ -513,7 +540,7 @@ internal sealed class WindowSnowPatch
         {
             // A translated window no longer supports the snow at its old screen position.
             // Release before changing Bounds so every piece starts where it was resting.
-            ReleaseAllSnow();
+            ReleaseAllSnow(Handle);
             Bounds = bounds;
             return;
         }
@@ -727,14 +754,14 @@ internal sealed class WindowSnowPatch
         Array.Clear(_right, 0, _right.Length);
     }
 
-    public void ReleaseAllSnow()
+    public void ReleaseAllSnow(IntPtr excludedWindowHandle = default)
     {
-        ReleaseTopSnow();
-        ReleaseSideSnow(left: true);
-        ReleaseSideSnow(left: false);
+        ReleaseTopSnow(excludedWindowHandle);
+        ReleaseSideSnow(left: true, excludedWindowHandle);
+        ReleaseSideSnow(left: false, excludedWindowHandle);
     }
 
-    private void ReleaseTopSnow()
+    private void ReleaseTopSnow(IntPtr excludedWindowHandle = default)
     {
         var step = Bounds.Width / Math.Max(1, _top.Length - 1);
         ReleaseProfileInChunks(_top, step, (start, end, averageHeight, centerIndex, activeCount) =>
@@ -743,13 +770,13 @@ internal sealed class WindowSnowPatch
             var width = Math.Clamp(activeCount * step * 0.5, 2.5, 4.5);
             var height = Math.Clamp(averageHeight * 0.25, 1, 2.5);
             var centerY = Bounds.Top - averageHeight * 0.45;
-            SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, 0));
+            SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, 0, excludedWindowHandle));
         });
 
         Array.Clear(_top, 0, _top.Length);
     }
 
-    private void ReleaseSideSnow(bool left)
+    private void ReleaseSideSnow(bool left, IntPtr excludedWindowHandle = default)
     {
         var profile = left ? _left : _right;
         var step = Bounds.Height / Math.Max(1, profile.Length - 1);
@@ -762,7 +789,7 @@ internal sealed class WindowSnowPatch
             var width = Math.Clamp(averageHeight * 0.3, 1.5, 3.5);
             var height = Math.Clamp(activeCount * step * 0.25, 1, 2.5);
             var centerX = edgeX + outwardDirection * averageHeight * 0.45;
-            SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, outwardDirection * 12));
+            SnowDropped?.Invoke(new SnowRelease(centerX, centerY, width, height, outwardDirection * 12, excludedWindowHandle));
         });
 
         Array.Clear(profile, 0, profile.Length);
