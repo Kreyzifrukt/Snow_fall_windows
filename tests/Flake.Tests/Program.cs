@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using Flake.Rendering;
 
 namespace Flake.Tests;
@@ -19,6 +20,7 @@ internal static class Program
             ("falling drift deposits a soft mound on desktop", FallingDriftDepositsSoftGroundMound),
             ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
             ("shrinking window height releases snow beyond bottom edge", ShrinkingWindowHeightReleasesSnow),
+            ("last snow profile segments stay inside resized window bounds", WindowSnowSegmentsStayWithinResizedBounds),
             ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
             ("moving a window releases snow at its old screen coordinates", WindowMoveReleasesSnowAtOldScreenCoordinates),
             ("fast flake path lands on window surface", FastFlakePathLands),
@@ -180,6 +182,29 @@ internal static class Program
             "snow below the new bottom edge must be released");
         Assert(patch.GetSideHeight(150, left: true) > 4,
             "snow on the overlapping vertical edge must remain");
+    }
+
+    private static void WindowSnowSegmentsStayWithinResizedBounds()
+    {
+        var bounds = new Rect(100, 100, 403, 307);
+        var patch = new WindowSnowPatch(new IntPtr(44), bounds);
+        patch.DepositTop(bounds.Right, 8);
+        patch.DepositSide(bounds.Bottom, 8, left: true);
+
+        var visual = new DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            patch.Draw(context);
+        }
+
+        var drawing = VisualTreeHelper.GetDrawing(visual);
+        Assert(drawing is not null, "the snow profile must produce drawing geometry");
+        var segments = drawing!.Children.OfType<GeometryDrawing>().ToArray();
+        Assert(segments.Length > 0, "the edge samples must produce visible snow segments");
+        Assert(segments.All(segment => segment.Bounds.Right <= bounds.Right + 0.01),
+            "the final top segment must not extend beyond the right window edge");
+        Assert(segments.All(segment => segment.Bounds.Bottom <= bounds.Bottom + 0.01),
+            "the final side segment must not extend beyond the bottom window edge");
     }
 
     private static void DesktopShellWindowsAreExcluded()
