@@ -14,9 +14,9 @@ internal readonly record struct SnowRelease(
 internal sealed class SnowDrift
 {
     private const double MinimumWidth = 2.5;
-    private const double MaximumWidth = 10;
+    private const double MaximumWidth = 6;
     private const double MinimumHeight = 1;
-    private const double MaximumHeight = 5;
+    private const double MaximumHeight = 3;
 
     public double X { get; set; }
     public double Y { get; set; }
