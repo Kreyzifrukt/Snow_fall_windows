@@ -5,7 +5,8 @@ internal readonly record struct SnowRelease(
     double Y,
     double Width,
     double Height,
-    double HorizontalVelocity);
+    double HorizontalVelocity,
+    IntPtr ExcludedWindowHandle = default);
 
 /// <summary>
 /// A small piece of released snow. Its dimensions stay close to those of a snow clump,
@@ -26,11 +27,13 @@ internal sealed class SnowDrift
     public double VelocityY { get; set; }
     public double Phase { get; }
     public double Delay { get; set; }
+    public IntPtr ExcludedWindowHandle { get; }
 
     public SnowDrift(SnowRelease release, Random random)
     {
         X = release.X;
         Y = release.Y;
+        ExcludedWindowHandle = release.ExcludedWindowHandle;
         Width = Math.Clamp(release.Width, MinimumWidth, MaximumWidth);
         Height = Math.Clamp(release.Height, MinimumHeight, MaximumHeight);
         VelocityX = release.HorizontalVelocity + (random.NextDouble() - 0.5) * 6;
