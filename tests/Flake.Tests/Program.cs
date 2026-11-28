@@ -118,6 +118,14 @@ internal static class Program
             "a released snow mass must not become a large clump");
         Assert(drift.Height <= 5,
             "a released snow mass must keep a thin snow-like profile");
+
+        for (var index = 0; index < 32; index++)
+        {
+            drift.Absorb(new SnowRelease(50 + index * 0.2, 50, 48, 20, 0));
+        }
+
+        Assert(drift.Width <= 10 && drift.Height <= 5,
+            "repeated nearby releases must not turn a small falling piece into a huge clump");
     }
 
     private static void FallingDriftDepositsWideWindowMound()
