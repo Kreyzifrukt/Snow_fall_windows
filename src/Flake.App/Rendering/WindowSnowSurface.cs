@@ -24,9 +24,16 @@ internal readonly record struct WindowSnowHit(
 /// Tracks visible top-level application windows and draws a thin snow layer on their
 /// top and side edges. It never changes the native windows or their client areas.
 /// </summary>
-internal sealed class WindowSnowSurface
+internal sealed class WindowSnowSurface : IDisposable
 {
     private const double SampleSpacing = 8;
+    private const uint EventObjectLocationChange = 0x800B;
+    private const uint WinEventOutOfContext = 0;
+    private const int ObjectIdWindow = 0;
+    private const int ChildIdSelf = 0;
+    private readonly WinEventProc _locationChangeCallback;
+    private readonly IntPtr _locationChangeHook;
+    private int _refreshRequested = 1;
     private const uint OwnerWindow = 4;
     private const int DwmwaExtendedFrameBounds = 9;
     private const int DwmwaCloaked = 14;
@@ -34,6 +41,45 @@ internal sealed class WindowSnowSurface
     private List<WindowSnowPatch> _orderedPatches = [];
 
     public event Action<SnowRelease>? SnowDropped;
+
+    public WindowSnowSurface()
+    {
+        _locationChangeCallback = HandleLocationChange;
+        _locationChangeHook = SetWinEventHook(
+            EventObjectLocationChange,
+            EventObjectLocationChange,
+            IntPtr.Zero,
+            _locationChangeCallback,
+            0,
+            0,
+            WinEventOutOfContext);
+    }
+
+    /// <summary>Returns true once for each coalesced batch of top-level window movement events.</summary>
+    public bool ConsumeRefreshRequest() => Interlocked.Exchange(ref _refreshRequested, 0) != 0;
+
+    private void HandleLocationChange(
+        IntPtr hook,
+        uint eventType,
+        IntPtr window,
+        int objectId,
+        int childId,
+        uint eventThread,
+        uint eventTime)
+    {
+        if (window != IntPtr.Zero && objectId == ObjectIdWindow && childId == ChildIdSelf)
+        {
+            Interlocked.Exchange(ref _refreshRequested, 1);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_locationChangeHook != IntPtr.Zero)
+        {
+            _ = UnhookWinEvent(_locationChangeHook);
+        }
+    }
 
     public static bool IsFullscreenForegroundWindow(int ownProcessId)
     {
@@ -366,6 +412,28 @@ internal sealed class WindowSnowSurface
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
 
+    private delegate void WinEventProc(
+        IntPtr hook,
+        uint eventType,
+        IntPtr window,
+        int objectId,
+        int childId,
+        uint eventThread,
+        uint eventTime);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWinEventHook(
+        uint eventMin,
+        uint eventMax,
+        IntPtr module,
+        WinEventProc callback,
+        uint processId,
+        uint threadId,
+        uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnhookWinEvent(IntPtr hook);
+
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr handle);
 
@@ -441,8 +509,9 @@ internal sealed class WindowSnowPatch
 
         if (positionChanged && !widthChanged && !heightChanged)
         {
-            // The snow belongs to the window surface, not to the screen coordinates.
-            // A pure move translates the whole profile with the window.
+            // A translated window no longer supports the snow at its old screen position.
+            // Release before changing Bounds so every piece starts where it was resting.
+            ReleaseAllSnow();
             Bounds = bounds;
             return;
         }
