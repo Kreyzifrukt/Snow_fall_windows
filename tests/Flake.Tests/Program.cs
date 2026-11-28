@@ -12,6 +12,7 @@ internal static class Program
         {
             ("window profile preserves screen coordinates when resized", WindowProfilePreservesScreenCoordinates),
             ("released window snow is grouped into drift chunks", ReleasedWindowSnowIsGroupedIntoDrifts),
+            ("resizing both window edges releases separate snowdrifts", ResizingBothEdgesKeepsDriftsSeparate),
             ("falling drift deposits a wide snow mound on a window", FallingDriftDepositsWideWindowMound),
             ("falling drift deposits a soft mound on desktop", FallingDriftDepositsSoftGroundMound),
             ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
@@ -73,6 +74,22 @@ internal static class Program
         Assert(releases.Count < 20, "snow must be grouped instead of spawning one object per sample");
         Assert(releases.Any(release => release.Width >= 24),
             "released snow should form visible clumps, not individual flakes");
+    }
+
+    private static void ResizingBothEdgesKeepsDriftsSeparate()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(42), new Rect(100, 100, 400, 240));
+        patch.DepositTop(105, 8);
+        patch.DepositTop(495, 8);
+        var releases = new List<SnowRelease>();
+        patch.SnowDropped += releases.Add;
+
+        patch.UpdateBounds(new Rect(110, 100, 380, 240));
+
+        Assert(releases.Count >= 2, "snow lost from both edges must form separate falling masses");
+        var minX = releases.Min(release => release.X);
+        var maxX = releases.Max(release => release.X);
+        Assert(maxX - minX > 300, "snow from opposite edges must not be merged into one clump in the middle");
     }
 
     private static void FallingDriftDepositsWideWindowMound()

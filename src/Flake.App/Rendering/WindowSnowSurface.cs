@@ -748,14 +748,22 @@ internal sealed class WindowSnowPatch
             }
         }
 
-        for (var start = 0; start < outsideSamples.Count; start += 4)
+        for (var start = 0; start < outsideSamples.Count;)
         {
-            var count = Math.Min(4, outsideSamples.Count - start);
+            var end = start;
+            while (end + 1 < outsideSamples.Count &&
+                   end - start + 1 < 4 &&
+                   outsideSamples[end + 1].Coordinate - outsideSamples[end].Coordinate <= sourceStep * 1.5)
+            {
+                end++;
+            }
+
+            var count = end - start + 1;
             var weightedCoordinate = 0.0;
             var totalAmount = 0.0;
-            for (var offset = 0; offset < count; offset++)
+            for (var index = start; index <= end; index++)
             {
-                var sample = outsideSamples[start + offset];
+                var sample = outsideSamples[index];
                 weightedCoordinate += sample.Coordinate * sample.Amount;
                 totalAmount += sample.Amount;
             }
@@ -767,6 +775,8 @@ internal sealed class WindowSnowPatch
                     totalAmount / count,
                     Math.Max(sourceStep, count * sourceStep));
             }
+
+            start = end + 1;
         }
 
         // Sample the old height profile at the new edge's actual screen coordinates.
