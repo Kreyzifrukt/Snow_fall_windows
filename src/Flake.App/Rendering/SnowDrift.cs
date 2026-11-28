@@ -8,19 +8,22 @@ internal readonly record struct SnowRelease(
     double HorizontalVelocity);
 
 /// <summary>
-/// A compact mass of accumulated snow released from a disappearing or resized window edge.
-/// Unlike a snowflake, it falls as a soft clump and deposits a small drift when it lands.
+/// A small piece of released snow. Its dimensions stay close to those of a snow clump,
+/// rather than growing into a snowball when several releases overlap.
 /// </summary>
 internal sealed class SnowDrift
 {
+    private const double MinimumWidth = 2.5;
+    private const double MaximumWidth = 10;
+    private const double MinimumHeight = 1;
+    private const double MaximumHeight = 5;
+
     public double X { get; set; }
     public double Y { get; set; }
     public double Width { get; private set; }
     public double Height { get; private set; }
     public double VelocityX { get; set; }
     public double VelocityY { get; set; }
-    public double Rotation { get; set; }
-    public double AngularVelocity { get; }
     public double Phase { get; }
     public double Delay { get; set; }
 
@@ -28,28 +31,26 @@ internal sealed class SnowDrift
     {
         X = release.X;
         Y = release.Y;
-        Width = Math.Clamp(release.Width, 8, 64);
-        Height = Math.Clamp(release.Height, 2, 18);
-        VelocityX = release.HorizontalVelocity + (random.NextDouble() - 0.5) * 18;
-        VelocityY = 12 + random.NextDouble() * 24;
-        Rotation = (random.NextDouble() - 0.5) * 0.18;
-        AngularVelocity = (random.NextDouble() - 0.5) * 0.8;
+        Width = Math.Clamp(release.Width, MinimumWidth, MaximumWidth);
+        Height = Math.Clamp(release.Height, MinimumHeight, MaximumHeight);
+        VelocityX = release.HorizontalVelocity + (random.NextDouble() - 0.5) * 6;
+        VelocityY = 8 + random.NextDouble() * 12;
         Phase = random.NextDouble() * Math.PI * 2;
-        Delay = random.NextDouble() * 0.09;
+        Delay = random.NextDouble() * 0.05;
     }
 
     public void Absorb(SnowRelease release)
     {
-        var incomingWidth = Math.Clamp(release.Width, 8, 64);
-        var incomingHeight = Math.Clamp(release.Height, 2, 18);
+        var incomingWidth = Math.Clamp(release.Width, MinimumWidth, MaximumWidth);
+        var incomingHeight = Math.Clamp(release.Height, MinimumHeight, MaximumHeight);
         var currentMass = Width * Height;
         var incomingMass = incomingWidth * incomingHeight;
         var totalMass = currentMass + incomingMass;
 
         X = (X * currentMass + release.X * incomingMass) / totalMass;
         Y = (Y * currentMass + release.Y * incomingMass) / totalMass;
-        Width = Math.Clamp(Math.Sqrt(totalMass * 1.8), 12, 96);
-        Height = Math.Clamp(totalMass / Width, 2, 22);
+        Width = Math.Clamp(Math.Sqrt(totalMass * 1.35), MinimumWidth, MaximumWidth);
+        Height = Math.Clamp(totalMass / Width, MinimumHeight, MaximumHeight);
         VelocityX = (VelocityX * currentMass + release.HorizontalVelocity * incomingMass) / totalMass;
     }
 }
