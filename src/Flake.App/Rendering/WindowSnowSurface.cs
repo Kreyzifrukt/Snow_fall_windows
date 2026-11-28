@@ -38,7 +38,9 @@ internal sealed class WindowSnowSurface
     public static bool IsFullscreenForegroundWindow(int ownProcessId)
     {
         var handle = GetForegroundWindow();
-        if (handle == IntPtr.Zero || !IsWindowVisible(handle))
+        // The desktop shell itself covers the monitor, but it is not a fullscreen app.
+        // Clicking an empty desktop can activate Progman or WorkerW.
+        if (handle == IntPtr.Zero || !IsWindowVisible(handle) || IsDesktopHostWindow(handle))
         {
             return false;
         }
@@ -270,8 +272,11 @@ internal sealed class WindowSnowSurface
     {
         var buffer = new System.Text.StringBuilder(128);
         _ = GetClassName(handle, buffer, buffer.Capacity);
-        return buffer.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+        return IsDesktopHostWindowClass(buffer.ToString());
     }
+
+    internal static bool IsDesktopHostWindowClass(string className) =>
+        className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfo
@@ -370,22 +375,73 @@ internal sealed class WindowSnowPatch
     public void UpdateBounds(Rect bounds)
     {
         var previous = Bounds;
-        if (Math.Abs(bounds.Left - previous.Left) > 0.5 || Math.Abs(bounds.Top - previous.Top) > 0.5)
+        var leftChanged = Math.Abs(bounds.Left - previous.Left) > 0.5;
+        var topChanged = Math.Abs(bounds.Top - previous.Top) > 0.5;
+        var rightChanged = Math.Abs(bounds.Right - previous.Right) > 0.5;
+        var bottomChanged = Math.Abs(bounds.Bottom - previous.Bottom) > 0.5;
+        var widthChanged = Math.Abs(bounds.Width - previous.Width) > 0.5;
+        var heightChanged = Math.Abs(bounds.Height - previous.Height) > 0.5;
+        var positionChanged = leftChanged || topChanged;
+
+        if (positionChanged && !widthChanged && !heightChanged)
         {
-            // Snow is attached to the old physical surface. Once the window moves it must fall.
+            // A translated window is a different physical surface. Its snow must fall.
             ReleaseAllSnow();
+            Bounds = bounds;
+            return;
         }
 
-        if (Math.Abs(bounds.Width - previous.Width) > 0.5)
+        // Keep snow at the same screen coordinates wherever the resized edge still exists.
+        // Snow on a moved top edge or moved side edge is released instead of being stretched
+        // onto a different part of the window.
+        if (topChanged)
         {
-            _top = Resample(_top, Math.Max(2, (int)Math.Ceiling(bounds.Width / SampleSpacing) + 1));
+            ReleaseTopSnow();
         }
 
-        if (Math.Abs(bounds.Height - previous.Height) > 0.5)
+        if (leftChanged)
         {
-            var count = Math.Max(2, (int)Math.Ceiling(bounds.Height / SampleSpacing) + 1);
-            _left = Resample(_left, count);
-            _right = Resample(_right, count);
+            ReleaseSideSnow(left: true);
+        }
+
+        if (rightChanged)
+        {
+            ReleaseSideSnow(left: false);
+        }
+
+        var topCount = Math.Max(2, (int)Math.Ceiling(bounds.Width / SampleSpacing) + 1);
+        _top = RemapProfileByScreenCoordinate(
+            _top,
+            previous.Left,
+            previous.Width,
+            topCount,
+            bounds.Left,
+            bounds.Width,
+            (x, amount) => SnowDropped?.Invoke(x, previous.Top - amount, amount));
+
+        var sideCount = Math.Max(2, (int)Math.Ceiling(bounds.Height / SampleSpacing) + 1);
+        if (!leftChanged)
+        {
+            _left = RemapProfileByScreenCoordinate(
+                _left,
+                previous.Top,
+                previous.Height,
+                sideCount,
+                bounds.Top,
+                bounds.Height,
+                (y, amount) => SnowDropped?.Invoke(previous.Left - amount, y, amount));
+        }
+
+        if (!rightChanged)
+        {
+            _right = RemapProfileByScreenCoordinate(
+                _right,
+                previous.Top,
+                previous.Height,
+                sideCount,
+                bounds.Top,
+                bounds.Height,
+                (y, amount) => SnowDropped?.Invoke(previous.Right + amount, y, amount));
         }
 
         Bounds = bounds;
@@ -508,20 +564,42 @@ internal sealed class WindowSnowPatch
 
     public void ReleaseAllSnow()
     {
-        var topStep = Bounds.Width / Math.Max(1, _top.Length - 1);
+        ReleaseTopSnow();
+        ReleaseSideSnow(left: true);
+        ReleaseSideSnow(left: false);
+    }
+
+    private void ReleaseTopSnow()
+    {
+        var step = Bounds.Width / Math.Max(1, _top.Length - 1);
         for (var i = 0; i < _top.Length; i++)
         {
-            if (_top[i] > 0.25) SnowDropped?.Invoke(Bounds.Left + i * topStep, Bounds.Top - _top[i], _top[i]);
+            var amount = _top[i];
+            if (amount > 0.25)
+            {
+                SnowDropped?.Invoke(Bounds.Left + i * step, Bounds.Top - amount, amount);
+            }
         }
 
-        var sideStep = Bounds.Height / Math.Max(1, _left.Length - 1);
-        for (var i = 0; i < _left.Length; i++)
+        Array.Clear(_top, 0, _top.Length);
+    }
+
+    private void ReleaseSideSnow(bool left)
+    {
+        var profile = left ? _left : _right;
+        var step = Bounds.Height / Math.Max(1, profile.Length - 1);
+        var edgeX = left ? Bounds.Left : Bounds.Right;
+        for (var i = 0; i < profile.Length; i++)
         {
-            var y = Bounds.Top + i * sideStep;
-            if (_left[i] > 0.25) SnowDropped?.Invoke(Bounds.Left - _left[i], y, _left[i]);
-            if (_right[i] > 0.25) SnowDropped?.Invoke(Bounds.Right + _right[i], y, _right[i]);
+            var amount = profile[i];
+            if (amount > 0.25)
+            {
+                var x = left ? edgeX - amount : edgeX + amount;
+                SnowDropped?.Invoke(x, Bounds.Top + i * step, amount);
+            }
         }
-        Clear();
+
+        Array.Clear(profile, 0, profile.Length);
     }
 
     private void ResizeProfiles(double width, double height)
@@ -532,17 +610,52 @@ internal sealed class WindowSnowPatch
         _right = new double[sideCount];
     }
 
-    private static double[] Resample(double[] source, int count)
+    private static double[] RemapProfileByScreenCoordinate(
+        double[] source,
+        double sourceStart,
+        double sourceLength,
+        int targetCount,
+        double targetStart,
+        double targetLength,
+        Action<double, double> releaseOutsideTarget)
     {
-        if (source.Length == 0) return new double[count];
-        var result = new double[count];
-        for (var i = 0; i < count; i++)
+        var result = new double[targetCount];
+        if (source.Length < 2 || sourceLength <= 0 || targetLength <= 0)
         {
-            var position = (double)i / Math.Max(1, count - 1) * (source.Length - 1);
-            var first = (int)Math.Floor(position);
-            var second = Math.Min(first + 1, source.Length - 1);
-            result[i] = source[first] + (source[second] - source[first]) * (position - first);
+            return result;
         }
+
+        var sourceEnd = sourceStart + sourceLength;
+        var targetEnd = targetStart + targetLength;
+
+        // Snow that no longer has a physical edge beneath it becomes falling snow.
+        var sourceStep = sourceLength / (source.Length - 1);
+        for (var i = 0; i < source.Length; i++)
+        {
+            var amount = source[i];
+            if (amount <= 0.25)
+            {
+                continue;
+            }
+
+            var coordinate = sourceStart + i * sourceStep;
+            if (coordinate < targetStart - 0.5 || coordinate > targetEnd + 0.5)
+            {
+                releaseOutsideTarget(coordinate, amount);
+            }
+        }
+
+        // Sample the old height profile at the new edge's actual screen coordinates.
+        // This preserves the existing pile instead of squeezing/stretching it to fit.
+        for (var i = 0; i < result.Length; i++)
+        {
+            var coordinate = targetStart + i * targetLength / (result.Length - 1);
+            if (coordinate >= sourceStart - 0.001 && coordinate <= sourceEnd + 0.001)
+            {
+                result[i] = Sample(source, coordinate - sourceStart, sourceLength);
+            }
+        }
+
         return result;
     }
 

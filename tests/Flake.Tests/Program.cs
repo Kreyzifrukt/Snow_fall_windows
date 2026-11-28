@@ -11,6 +11,10 @@ internal static class Program
         var tests = new (string Name, Action Run)[]
         {
             ("window profile follows resize", WindowProfileFollowsResize),
+            ("shrinking window releases snow beyond its edge", ShrinkingWindowReleasesSnowBeyondNewEdge),
+            ("resizing window preserves snow screen coordinates", ResizingWindowPreservesScreenCoordinates),
+            ("shrinking window height releases snow beyond bottom edge", ShrinkingWindowHeightReleasesSnow),
+            ("desktop shell windows are excluded from fullscreen detection", DesktopShellWindowsAreExcluded),
             ("snow falls when its window moves", WindowMoveReleasesAccumulatedSnow),
             ("fast flake path lands on window surface", FastFlakePathLands),
             ("entering a window below its top does not land", EnteringWindowBelowTopDoesNotLand),
@@ -47,6 +51,64 @@ internal static class Program
         var before = patch.GetTopHeight(300);
         patch.UpdateBounds(new Rect(100, 100, 600, 300));
         AssertNear(before, patch.GetTopHeight(400), 0.8, "resized top profile");
+    }
+
+    private static void ShrinkingWindowReleasesSnowBeyondNewEdge()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(10), new Rect(100, 100, 400, 300));
+        patch.DepositTop(150, 8);
+        patch.DepositTop(350, 8);
+        var released = new List<(double X, double Y, double Amount)>();
+        patch.SnowDropped += (x, y, amount) => released.Add((x, y, amount));
+
+        patch.UpdateBounds(new Rect(100, 100, 200, 300));
+
+        Assert(released.Any(drop => drop.X > 200 && drop.Amount > 0.25),
+            "snow beyond the new right edge must be released as falling snow");
+        Assert(patch.GetTopHeight(150) > 4,
+            "snow still above the overlapping part of the window must remain in place");
+    }
+
+    private static void ResizingWindowPreservesScreenCoordinates()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(11), new Rect(100, 100, 400, 300));
+        patch.DepositTop(300, 8);
+        var before = patch.GetTopHeight(300);
+
+        patch.UpdateBounds(new Rect(100, 100, 600, 300));
+
+        AssertNear(before, patch.GetTopHeight(300), 0.8,
+            "snow must stay at the same screen coordinate when the window grows");
+        Assert(patch.GetTopHeight(520) < 0.01,
+            "newly exposed window area must not inherit stretched snow");
+    }
+
+    private static void ShrinkingWindowHeightReleasesSnow()
+    {
+        var patch = new WindowSnowPatch(new IntPtr(12), new Rect(100, 100, 400, 300));
+        patch.DepositSide(150, 8, left: true);
+        patch.DepositSide(350, 8, left: true);
+        var released = new List<(double X, double Y, double Amount)>();
+        patch.SnowDropped += (x, y, amount) => released.Add((x, y, amount));
+
+        patch.UpdateBounds(new Rect(100, 100, 400, 200));
+
+        Assert(released.Any(drop => drop.Y > 300 && drop.Amount > 0.25),
+            "snow below the new bottom edge must be released");
+        Assert(patch.GetSideHeight(150, left: true) > 4,
+            "snow on the overlapping vertical edge must remain");
+    }
+
+    private static void DesktopShellWindowsAreExcluded()
+    {
+        Assert(WindowSnowSurface.IsDesktopHostWindowClass("Progman"),
+            "Progman must not be classified as a fullscreen application");
+        Assert(WindowSnowSurface.IsDesktopHostWindowClass("WorkerW"),
+            "WorkerW must not be classified as a fullscreen application");
+        Assert(WindowSnowSurface.IsDesktopHostWindowClass("Shell_TrayWnd"),
+            "the taskbar must not be classified as a fullscreen application");
+        Assert(!WindowSnowSurface.IsDesktopHostWindowClass("Chrome_WidgetWin_1"),
+            "ordinary application windows must remain eligible for fullscreen detection");
     }
 
     private static void WindowMoveReleasesAccumulatedSnow()
